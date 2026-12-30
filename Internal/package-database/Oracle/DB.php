@@ -261,7 +261,7 @@ class DB extends DriverMappingAbstract
 
         for( $i = 0; $i < $numFields; $i++ )
         {
-                $columns[] = oci_field_name($this->query, $i);
+                $columns[] = oci_field_name($this->query, $i + 1);
         }
 
         return $columns;

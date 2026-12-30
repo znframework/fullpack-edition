@@ -677,7 +677,9 @@ class Async
     {
         if( self::$driver === 'db' )
         {
-            $threshold = $olderThanMinutes > 0 ? date('Y-m-d H:i:s', time() - $olderThanMinutes * 60) : NULL;
+            # CURRENT_TIMESTAMP is always UTC in SQLite.
+            $date      = self::getDbDriver() === 'sqlite' ? 'gmdate' : 'date';
+            $threshold = $olderThanMinutes > 0 ? $date('Y-m-d H:i:s', time() - $olderThanMinutes * 60) : NULL;
 
             DB::whereLike('procKey', '-');
 

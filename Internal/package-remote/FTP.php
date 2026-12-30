@@ -15,6 +15,7 @@ use ZN\Filesystem;
 use ZN\Remote\Exception\IOException;
 use ZN\Remote\FTPDefaultConfiguration;
 use ZN\Remote\Exception\FolderAllreadyException;
+use ZN\Remote\Exception\FileNotFoundException;
 use ZN\Remote\Exception\FolderNotFoundException;
 use ZN\Remote\Exception\FolderChangeDirException;
 use ZN\Remote\Exception\FolderChangeNameException;

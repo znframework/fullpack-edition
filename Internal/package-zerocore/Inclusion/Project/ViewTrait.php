@@ -132,7 +132,7 @@ trait ViewTrait
     {
         return is_scalar($parameter) && preg_match
         (
-            '/^(?<method>' . implode('|', self::$usableViewMethods + self::$usableResourcesMethods) . ')\:(?<parameter>.*)/', 
+            '/^(?<method>' . implode('|', array_merge(self::$usableViewMethods, self::$usableResourcesMethods)) . ')\:(?<parameter>.*)/', 
             $parameter ?? '', 
             $match
         );

@@ -117,7 +117,7 @@ class MDB implements MDBInterface
      */
     public function executable($options)
     {
-        $this->executable = $config;
+        $this->executable = $options;
 
         return $this;
     }

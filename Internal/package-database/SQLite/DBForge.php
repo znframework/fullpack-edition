@@ -151,7 +151,7 @@ class DBForge extends DriverForge
      */
     public function renameColumn($table, $column)
     { 
-        return 'ALTER TABLE '.$table.' RENAME COLUMN ' . $this->buildForgeColumnsSyntax($column, 'TO') . ';';
+        return 'ALTER TABLE '.$table.' RENAME COLUMN ' . $this->buildRenameColumnSyntax($column) . ';';
     }
 
     /**

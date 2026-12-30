@@ -104,7 +104,7 @@ class SSH extends RemoteExtends implements SSHInterface, RemoteInterface
         {
             if( ! empty($this->command) )
             {
-                $command = Base::removeSuffix($this->command);
+                $command = rtrim($this->command);
             }
 
             $this->_defaultVariables();

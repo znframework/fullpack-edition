@@ -317,7 +317,7 @@ class DB extends DriverMappingAbstract
      */
     public function error()
     {
-        return is_resource($this->connect) ? ( pg_last_error($this->connect) ?: false ) : false;
+        return ! empty($this->connect) ? ( pg_last_error($this->connect) ?: false ) : false;
     }
 
     /**
@@ -367,7 +367,7 @@ class DB extends DriverMappingAbstract
      */
     public function version()
     {
-        return is_resource($this->connect) ? pg_version($this->connect)['client'] : false;
+        return ! empty($this->connect) ? pg_version($this->connect)['client'] : false;
     }
 
     /**

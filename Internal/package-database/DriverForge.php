@@ -435,6 +435,23 @@ class DriverForge
     }
 
     /**
+     * Protected build rename column syntax
+     * 
+     * ['old' => 'new'] and ['old new' => [type]] are equivalent. The type is only required for MySQL.
+     */
+    protected function buildRenameColumnSyntax($column)
+    {
+        $names = preg_split('/\s+/', trim(key($column)));
+
+        if( count($names) === 2 )
+        {
+            return $names[0] . ' TO ' . $names[1];
+        }
+
+        return $this->buildForgeColumnsSyntax($column, 'TO');
+    }
+
+    /**
      * Protected Extract Column
      */
     protected function buildForgeColumnsQuery($columns)

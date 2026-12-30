@@ -14,7 +14,6 @@ use ZN\Base;
 use ZN\Lang;
 use ZN\Request;
 use ZN\Singleton;
-use ZN\Protection\Json;
 
 trait FormElementsTrait
 {
@@ -686,11 +685,9 @@ trait FormElementsTrait
             if( $type === 'checkbox' )
             {
                 // @codeCoverageIgnoreStart
-                if( Json::check($rowval) )
+                if( is_string($rowval) && is_array($rowvals = json_decode($rowval, true)) )
                 {
-                    $rowval = json_decode($rowval, true);
-
-                    if( in_array($value, $rowval) )
+                    if( in_array($value, $rowvals) )
                     {
                         $attributes['checked'] = 'checked';
                     }
