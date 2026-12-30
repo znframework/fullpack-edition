@@ -1485,6 +1485,20 @@ class DB extends Connection
     }
 
     /**
+     * Returns the active driver's native table list when it exposes one
+     * through its own connection object rather than SQL -- currently only
+     * ODBC (MS Access has no SQL-queryable system catalog; see
+     * ODBC\DB::tableNames()) -- or NULL for every other driver, which
+     * list tables with an ordinary SELECT instead (see DBTool::listTables()).
+     *
+     * @return array|null
+     */
+    public function nativeTableNames() : ?array
+    {
+        return method_exists($this->db, 'tableNames') ? $this->db->tableNames() : NULL;
+    }
+
+    /**
      * Set postgres driver returning id
      * 
      * @param string $returningId

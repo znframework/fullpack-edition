@@ -20,6 +20,52 @@ class DBForge extends DriverForge
     {
         return NULL;
     }
+
+    /**
+     * Create Temporary Table
+     *
+     * T-SQL has no TEMPORARY keyword; a session-scoped temporary table is
+     * named with a '#' prefix instead.
+     *
+     * @param string $table
+     * @param array  $columns
+     * @param string $extras
+     *
+     * @return string
+     */
+    public function createTempTable($table, $columns, $extras)
+    {
+        return 'CREATE TABLE ' . $this->createTableColumnsSyntax('#' . $table, $columns, $extras);
+    }
+
+    /**
+     * Start Auto Increment
+     *
+     * Reseeds the table's IDENTITY column. No column name is needed: SQL
+     * Server allows at most one IDENTITY column per table, so DBCC
+     * CHECKIDENT is keyed by table alone.
+     *
+     * @param string      $table
+     * @param int         $start  = 0
+     * @param string|null $column = NULL
+     *
+     * @return string
+     */
+    public function startAutoIncrement($table, $start = 0, $column = NULL)
+    {
+        return "DBCC CHECKIDENT ('" . $table . "', RESEED, " . $start . ");";
+    }
+
+    /**
+     * Unsupported -- SQL Server only lets IDENTITY be set when a column is
+     * created; it cannot be added to an existing column via ALTER COLUMN,
+     * only by recreating the column (or the whole table), which is out of
+     * scope for a single returned SQL string.
+     */
+    public function addAutoIncrementExtras($table, $column, $start)
+    {
+        return false;
+    }
     
     /**
      * Rename column
@@ -113,6 +159,18 @@ class DBForge extends DriverForge
      * @return string
      */
     public function createFulltextIndex($indexName, $table, $columns)
+    {
+        return false;
+    }
+
+    /**
+     * Unsupported -- SQL Server spatial indexes need a geometry/geography
+     * column plus bounding-box/grid parameters
+     * (CREATE SPATIAL INDEX ... USING GEOMETRY_GRID WITH
+     * (BOUNDING_BOX = (...))) that this method's signature (index name,
+     * table, columns) has no way to supply.
+     */
+    public function createSpatialIndex($indexName, $table, $columns)
     {
         return false;
     }

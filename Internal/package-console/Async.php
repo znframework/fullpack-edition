@@ -100,6 +100,13 @@ class Async
     protected static $tablePrepared = false;
 
     /**
+     * Lock held by a command for as long as it runs, see lock().
+     *
+     * @var resource|null
+     */
+    protected static $lock = NULL;
+
+    /**
      * Sets process directory.
      *
      * @param string $directory
@@ -198,6 +205,163 @@ class Async
     }
 
     /**
+     * Resolves the service PHP binary. The configured value may be a file path
+     * or a bare command name (e.g. `php`) that is available in the PATH
+     * environment variable.
+     *
+     * @param string $path Service PHP binary (Config/Services.php: processor.path)
+     *
+     * @return string|null Resolved binary path, NULL when it can not be found
+     */
+    protected static function resolveProcessorPath(string $path) : ?string
+    {
+        if( $path === '' )
+        {
+            return NULL;
+        }
+
+        if( is_file($path) )
+        {
+            return $path;
+        }
+
+        // A value with a directory part is a path, not a PATH command; it does not exist.
+        if( strpbrk($path, '/\\') !== false )
+        {
+            return NULL;
+        }
+
+        $extensions = DIRECTORY_SEPARATOR === '\\'
+                    ? array_merge([''], array_filter(explode(';', strtolower((string) getenv('PATHEXT')))) ?: ['.exe'])
+                    : [''];
+
+        foreach( explode(PATH_SEPARATOR, (string) getenv('PATH')) as $directory )
+        {
+            if( $directory === '' )
+            {
+                continue;
+            }
+
+            foreach( $extensions as $extension )
+            {
+                $file = rtrim($directory, '/\\') . DIRECTORY_SEPARATOR . $path . $extension;
+
+                if( is_file($file) )
+                {
+                    return $file;
+                }
+            }
+        }
+
+        return NULL;
+    }
+
+    /**
+     * Validates the service PHP binary and its php.ini; stops the process when the path is
+     * neither a valid file nor a command available in the PATH environment variable.
+     *
+     * php.ini handling depends on the operating system:
+     *  - Windows: php.ini must exist next to the binary and is passed explicitly (-c) so the child
+     *    process does not inherit the parent's configuration (e.g. FastCGI with different PHP versions).
+     *  - Linux / macOS: the php.ini lives elsewhere (/etc/php/.../cli, Homebrew etc.), so it is used
+     *    only when it exists next to the binary; otherwise PHP's own default lookup is used.
+     *
+     * @param string $path   Service PHP binary (Config/Services.php: processor.path)
+     * @param string $procId
+     *
+     * @return array [resolved binary path, php.ini path or NULL]
+     *
+     * @throws \RuntimeException when the binary (or php.ini on Windows) cannot be found
+     */
+    protected static function validateProcessor(string $path, string $procId) : array
+    {
+        if( ! $binary = self::resolveProcessorPath($path) )
+        {
+            self::fail($procId, 'PHP_BINARY_NOT_FOUND', self::getLang('asyncBinaryNotFound', $path),
+            [
+                'servicePath' => $path,
+                'configFile'  => (defined('CONFIG_DIR') ? CONFIG_DIR : 'Config/') . 'Services.php', // Active project's Config directory
+                'configKey'   => 'processor.path'
+            ]);
+        }
+
+        $phpIni = dirname($binary) . DIRECTORY_SEPARATOR . 'php.ini';
+
+        if( file_exists($phpIni) )
+        {
+            return [$binary, $phpIni];
+        }
+
+        if( DIRECTORY_SEPARATOR === '\\' )
+        {
+            self::fail($procId, 'PHP_INI_NOT_FOUND', self::getLang('asyncIniNotFound', $phpIni),
+            [
+                'phpIniPath'       => $phpIni,
+                'servicePath'      => $binary,
+                'expectedLocation' => $phpIni
+            ]);
+        }
+
+        return [$binary, NULL];
+    }
+
+    /**
+     * Builds the command line of the background process.
+     * Windows: quoted arguments, started directly (proc_open does not wait for it).
+     * Linux / macOS: escaped arguments, output discarded and sent to the background so the
+     * request does not wait for the process.
+     *
+     * @param string      $path    Resolved PHP binary
+     * @param string|null $phpIni  php.ini path (NULL: PHP default lookup)
+     * @param string      $command Zerocore command
+     * @param string      $procId
+     *
+     * @return string
+     */
+    protected static function buildCommandLine(string $path, ?string $phpIni, string $command, string $procId) : string
+    {
+        $isWindows = DIRECTORY_SEPARATOR === '\\';
+        $quote     = $isWindows ? function($value) { return '"' . $value . '"'; } : 'escapeshellarg';
+
+        $commandLine = $quote($path);
+
+        if( $phpIni !== NULL )
+        {
+            $commandLine .= ' -c ' . $quote($phpIni);
+        }
+
+        $commandLine .= ' zerocore ' . $command . ' ' . $quote($procId);
+
+        return $isWindows ? $commandLine : $commandLine . ' > /dev/null 2>&1 &';
+    }
+
+    /**
+     * Records a structured error report for the process and throws.
+     *
+     * @param string $procId
+     * @param string $code
+     * @param string $message
+     * @param array  $details = []
+     *
+     * @throws \RuntimeException
+     */
+    protected static function fail(string $procId, string $code, string $message, array $details = []) : void
+    {
+        self::$procId = $procId;
+
+        self::report
+        ([
+            'code'      => $code,
+            'message'   => $message,
+            'details'   => $details,
+            'timestamp' => date('Y-m-d H:i:s')
+
+        ], 'error');
+
+        throw new \RuntimeException($message);
+    }
+
+    /**
      * Run command
      *
      * @param string $command
@@ -212,24 +376,80 @@ class Async
 
         $processor = Config::default('ZN\Prompt\PromptDefaultConfiguration')::get('Services', 'processor');
 
-        if( ! file_exists($processor['path']) ) 
+        // The service PHP binary must exist before a process is started.
+        [$path, $phpIni] = self::validateProcessor((string) $processor['path'], $procId);
+
+        $commandLine = self::buildCommandLine($path, $phpIni, $command, $procId);
+
+        // The record is written before the process is started: written
+        // afterwards, a command that ends first would find nothing to
+        // remove and its record would stay "pending" forever.
+        $input = $data;
+
+        $data['status'] =
+        [
+            'run'       => $command,
+            'file'      => $uniq,
+            'path'      => $procId,
+            'startTime' => time()
+        ];
+
+        self::putData($uniq, $data);
+
+        // Empty descriptor spec = no pipes (fully detached)
+        $descriptorspec = [];
+        $pipes = [];
+
+        $open = proc_open($commandLine, $descriptorspec, $pipes);
+
+        // A process that could not be started never removes its own record.
+        if( ! is_resource($open) )
         {
-            $path = 'php';
+            self::remove($procId);
+
+            self::fail($procId, 'PROCESS_NOT_STARTED', self::getLang('asyncProcessNotStarted', $command), ['command' => $command]);
+        }
+
+        $startTime = $data['status']['startTime'];
+        $data      = $input;
+
+        // Get process status (Windows: fake status for popen)
+        if( function_exists('proc_get_status') )
+        {
+            $data['status'] = proc_get_status($open);
         }
         else
         {
-            $path = $processor['path'];
+            // Windows popen: Create fake status
+            $data['status'] = [
+                'command' => $command,
+                'pid' => 0,
+                'running' => true,
+                'signaled' => false,
+                'stopped' => false,
+                'exitcode' => -1,
+                'termsig' => 0,
+                'stopsig' => 0
+            ];
         }
-
-        $open = proc_open($path . ' zerocore ' . $command . ' "' . $procId . '"', [], $arr);
-
-        $data['status'] = proc_get_status($open);
 
         $data['status']['run']      = $command;
         $data['status']['file']     = $uniq;
         $data['status']['path']     = self::$procId;
+        $data['status']['startTime'] = $startTime;
+
+        // Add PHP version information for debugging
+        $data['php_info'] = [
+            'parent_version' => PHP_VERSION,
+            'parent_binary' => PHP_BINARY,
+            'service_path' => $path,
+            'service_version' => null, // Will be populated by child process
+            'php_ini' => $phpIni ?? 'default',
+            'sapi_name' => php_sapi_name()
+        ];
         
-        self::putData($uniq, $data);
+        // Only completes the record if the command has not already finished.
+        self::updateData($uniq, $data);
 
         return $procId;
     }
@@ -299,6 +519,13 @@ class Async
         // stops either way.
         self::remove($procId);
 
+        // Only after the record is gone, otherwise a finished command could
+        // be taken for a lost one.
+        if( $procId === '' )
+        {
+            self::unlock();
+        }
+
         return $pid ? self::closeProcess($pid) : false;
     }
 
@@ -355,6 +582,8 @@ class Async
         {
             self::driver('db');
         }
+
+        self::lock($procId);
 
         $data = self::getData($procId);
 
@@ -540,16 +769,34 @@ class Async
      * returns NULL — matching socket()'s read-once '-output' handling.
      *
      * @param string $procId = current-process
+     * @param bool   $remove = true - false leaves the report in place, for a
+     *                                caller that can not be sure its answer
+     *                                arrives (e.g. a page being left).
      *
      * @return array|null
      */
-    public static function getError(string $procId = '') : ?array
+    public static function getError(string $procId = '', bool $remove = true) : ?array
+    {
+        return self::getReport($procId, 'error', $remove);
+    }
+
+    /**
+     * Reads back what report() recorded for $procId under $suffix, whichever
+     * driver is active.
+     *
+     * @param string $procId = current-process
+     * @param string $suffix = 'report'
+     * @param bool   $remove = true
+     *
+     * @return array|null
+     */
+    public static function getReport(string $procId = '', string $suffix = 'report', bool $remove = true) : ?array
     {
         $procId = $procId ?: self::$procId;
 
         if( self::$driver === 'db' )
         {
-            $key = self::getProcKey($procId) . '-error';
+            $key = self::getProcKey($procId) . '-' . $suffix;
 
             $row = DB::where('procKey', $key)->get(self::$table)->row();
 
@@ -558,23 +805,29 @@ class Async
                 return NULL;
             }
 
-            DB::where('procKey', $key)->delete(self::$table);
+            if( $remove )
+            {
+                DB::where('procKey', $key)->delete(self::$table);
+            }
 
             return Json::decodeArray($row->data);
         }
 
-        $errorFile = Base::suffix(self::getProcFile($procId), '-error');
+        $file = Base::suffix(self::getProcFile($procId), '-' . $suffix);
 
-        if( ! is_file($errorFile) )
+        if( ! is_file($file) )
         {
             return NULL;
         }
 
-        $error = Json::decodeArray(file_get_contents($errorFile));
+        $data = Json::decodeArray(file_get_contents($file));
 
-        unlink($errorFile);
+        if( $remove )
+        {
+            unlink($file);
+        }
 
-        return $error;
+        return $data;
     }
 
     /**
@@ -736,6 +989,14 @@ class Async
                 continue;
             }
 
+            // The command never started or died before removing its record.
+            if( self::isLost($procId) )
+            {
+                self::closeLost($procId);
+
+                continue;
+            }
+
             if( self::$driver === 'db' )
             {
                 if( DB::where('procKey', self::getProcKey($procId))->get(self::$table)->row() )
@@ -785,7 +1046,7 @@ class Async
         // without affecting any legitimate value.
         if( ! preg_match('/^[A-Za-z0-9_\-]+$/', $errorFile) )
         {
-            return Errors::message('File not found!');
+            return Errors::message(self::getLang('asyncFileNotFound'));
         }
 
         if( self::$driver === 'db' )
@@ -802,7 +1063,7 @@ class Async
                 });
             }
 
-            return Errors::message('File not found!');
+            return Errors::message(self::getLang('asyncFileNotFound'));
         }
 
         if( is_file($file = self::$procDir . $errorFile) && ( $fileContent = file_get_contents($file) ) ) 
@@ -815,7 +1076,7 @@ class Async
             });
         }
         
-        return Errors::message('File not found!');
+        return Errors::message(self::getLang('asyncFileNotFound'));
     }
 
     /**
@@ -963,11 +1224,196 @@ class Async
     }
 
     /**
+     * Whether the record of $procId is still there although its process is
+     * gone. Only checked on Windows: elsewhere the recorded pid belongs to
+     * the shell that sent the command to the background, not to the command.
+     *
+     * A running command is recognized by its lock, which costs nothing. The
+     * process list can take seconds to query, so it is only asked for a
+     * command without a lock, once it had three seconds to start.
+     *
+     * @param string $procId
+     *
+     * @return bool
+     */
+    protected static function isLost(string $procId) : bool
+    {
+        if( DIRECTORY_SEPARATOR !== '\\' || ! $status = self::getData($procId)['status'] ?? NULL )
+        {
+            return false;
+        }
+
+        $age = time() - ($status['startTime'] ?? 0);
+
+        if( $age < 3 || self::isLocked($procId) )
+        {
+            return false;
+        }
+
+        // Without a pid the request that started the command was interrupted.
+        if( empty($status['pid']) )
+        {
+            return $age >= 30;
+        }
+
+        // A command removes its record before it exits, so the record has to
+        // be looked up again after the process is seen to be gone.
+        return self::isDeadProcess((int) $status['pid']) && self::getData($procId);
+    }
+
+    /**
+     * Whether Windows positively reports that $pid does not exist. A failed
+     * query is not taken as a dead process.
+     *
+     * @param int $pid
+     *
+     * @return bool
+     */
+    protected static function isDeadProcess(int $pid) : bool
+    {
+        $output = [];
+
+        exec('tasklist /NH /FO CSV /FI "PID eq ' . $pid . '"', $output, $exitCode);
+
+        $output = trim(implode("\n", $output));
+
+        return $exitCode === 0 && $output !== '' && strpos($output, '"' . $pid . '"') === false;
+    }
+
+    /**
+     * Removes the record of a lost process and leaves an '-error' report for
+     * getError().
+     *
+     * @param string $procId
+     *
+     * @return void
+     */
+    protected static function closeLost(string $procId) : void
+    {
+        $command = self::getData($procId)['status']['run'] ?? '';
+        $current = self::$procId;
+
+        self::$procId = self::getProcFile($procId);
+
+        self::report
+        ([
+            'code'      => 'PROCESS_LOST',
+            'message'   => self::getLang('asyncProcessLost', $command),
+            'file'      => $command,
+            'line'      => 0,
+            'trace'     => [],
+            'timestamp' => date('Y-m-d H:i:s')
+
+        ], 'error');
+
+        self::remove($procId);
+
+        self::$procId = $current;
+
+        if( is_file($lockFile = self::getLockFile($procId)) )
+        {
+            @unlink($lockFile);
+        }
+    }
+
+    /**
+     * Holds a lock until the command ends. The operating system releases it
+     * however the process ends, so isLocked() can tell a running command
+     * without querying the process list. Only needed where isLost() checks.
+     *
+     * @param string $procId
+     *
+     * @return void
+     */
+    protected static function lock(string $procId) : void
+    {
+        if( DIRECTORY_SEPARATOR !== '\\' || ! $lock = @fopen(self::getLockFile($procId), 'c') )
+        {
+            return;
+        }
+
+        if( flock($lock, LOCK_EX | LOCK_NB) )
+        {
+            self::$lock = $lock;
+        }
+    }
+
+    /**
+     * Releases the lock of the current command.
+     *
+     * @return void
+     */
+    protected static function unlock() : void
+    {
+        if( self::$lock )
+        {
+            fclose(self::$lock);
+
+            self::$lock = NULL;
+
+            @unlink(self::getLockFile(self::$procId));
+        }
+    }
+
+    /**
+     * Whether a running command holds the lock of $procId.
+     *
+     * @param string $procId
+     *
+     * @return bool
+     */
+    protected static function isLocked(string $procId) : bool
+    {
+        if( ! is_file($file = self::getLockFile($procId)) || ! $lock = @fopen($file, 'c') )
+        {
+            return false;
+        }
+
+        $isLocked = ! flock($lock, LOCK_EX | LOCK_NB);
+
+        fclose($lock);
+
+        return $isLocked;
+    }
+
+    /**
+     * Kept in the temporary directory, whatever the driver is: files in the
+     * proc directory are listed as jobs.
+     *
+     * @param string $procId
+     *
+     * @return string
+     */
+    protected static function getLockFile(string $procId) : string
+    {
+        return sys_get_temp_dir() . DIRECTORY_SEPARATOR . 'zn-async-' . md5(REAL_BASE_DIR . self::getProcKey($procId)) . '.lock';
+    }
+
+    /**
+     * Returns a message of the Console language file.
+     *
+     * @param string      $key
+     * @param string|null $value = NULL - replaces '%'
+     *
+     * @return string
+     */
+    protected static function getLang(string $key, ?string $value = NULL) : string
+    {
+        return (string) Lang::default('ZN\Console\ConsoleDefaultLanguage')::select('Console', $key, $value);
+    }
+
+    /**
      * protected get proc file
      */
     protected static function getProcFile(string $procId = '')
     {
-        return $procId ? Base::prefix($procId, self::$procDir) : self::$procId;
+        $procFile = $procId ? Base::prefix($procId, self::$procDir) : self::$procId;
+
+        // The file is removed by another process, PHP would keep reporting
+        // it as existing from its stat cache.
+        clearstatcache(true, $procFile);
+
+        return $procFile;
     }
 
     /**
@@ -1059,6 +1505,29 @@ class Async
         }
 
         file_put_contents(self::$procDir . $key, Json::encode($data));
+    }
+
+    /**
+     * Rewrites an existing proc record; never creates one.
+     *
+     * @param string $key
+     * @param array  $data
+     *
+     * @return void
+     */
+    protected static function updateData(string $key, array $data) : void
+    {
+        if( self::$driver === 'db' )
+        {
+            DB::where('procKey', $key)->update(self::$table, ['data' => self::jsonForSqlStorage($data)]);
+
+            return;
+        }
+
+        if( is_file(self::getProcFile($key)) )
+        {
+            self::putData($key, $data);
+        }
     }
 
     /**
@@ -1289,7 +1758,7 @@ class Async
         {
             if( self::getExistingColumns($table) !== self::getExpectedColumns() )
             {
-                throw new \RuntimeException(Lang::default('ZN\Console\ConsoleDefaultLanguage')::select('Console', 'asyncTableStructureMismatch', self::$table));
+                throw new \RuntimeException(self::getLang('asyncTableStructureMismatch', self::$table));
             }
         }
         else

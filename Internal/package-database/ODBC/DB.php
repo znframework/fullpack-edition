@@ -304,6 +304,30 @@ class DB extends DriverMappingAbstract
     }
 
     /**
+     * Returns the base table names visible to the current ODBC
+     * connection, using the ODBC driver manager's own catalog function
+     * (odbc_tables()) rather than SQL: MS Access (ZN's odbc driver)
+     * exposes no SQL-queryable information_schema or system table, so a
+     * plain SELECT-based listTables() (as the other drivers use) is not
+     * possible here. 'TABLE' excludes Access's own system catalog
+     * entries (MSys...), which carry the 'SYSTEM TABLE' type instead.
+     *
+     * @return array
+     */
+    public function tableNames() : array
+    {
+        $tables = [];
+        $result = odbc_tables($this->connect, NULL, NULL, NULL, 'TABLE');
+
+        while( $row = odbc_fetch_array($result) )
+        {
+            $tables[] = $row['TABLE_NAME'];
+        }
+
+        return $tables;
+    }
+
+    /**
      * Real Escape String 
      * 
      * @param string $data
