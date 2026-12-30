@@ -20,7 +20,7 @@ class Storage
      * 
      * @param StorageInterface $storage
      */
-    public function __construct(StorageInterface $storage = NULL)
+    public function __construct(?StorageInterface $storage = NULL)
     {
         self::$container = $storage;
     }

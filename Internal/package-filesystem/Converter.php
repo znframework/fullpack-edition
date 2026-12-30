@@ -60,7 +60,7 @@ class Converter
         
         foreach( $data as $column )
         {
-            echo implode($extension === '.csv' ? self::$delimiter : '\t', $column) . EOL;
+            echo implode($extension === '.csv' ? self::$delimiter : "\t", $column) . EOL;
         }
     }
 

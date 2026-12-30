@@ -20,7 +20,7 @@ class Store
      * 
      * @param StoreInterface $store
      */
-    public function __construct(StoreInterface $store = NULL)
+    public function __construct(?StoreInterface $store = NULL)
     {
         self::$container = $store;
     }

@@ -315,7 +315,7 @@ class GrandModel
      */
     public function increment($columns, int $increment = 1) : bool
     {
-        return $this->returnQuery($this->connect->increment($this->grandTable, $columns, $increment));
+        return (bool) $this->returnQuery($this->connect->increment($this->grandTable, $columns, $increment));
     }
 
      /**
@@ -328,7 +328,7 @@ class GrandModel
      */
     public function decrement($columns, int $decrement = 1) : bool
     {
-        return $this->returnQuery($this->connect->decrement($this->grandTable, $columns, $decrement));
+        return (bool) $this->returnQuery($this->connect->decrement($this->grandTable, $columns, $decrement));
     }
 
     /**

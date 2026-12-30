@@ -80,9 +80,8 @@ class In
         # Gets the data from Config/Routing.php file.
         $routingRequestMethods = Config::get('Routing', 'requestMethods');
 
-        // @codeCoverageIgnoreStart
         # It decides which request methods are allowed or not.
-        if( $requestMethodsByType = $routingRequestMethods[$authorizationType] )
+        if( $requestMethodsByType = ($routingRequestMethods[$authorizationType] ?? NULL) )
         {
             # Method names are converted to lowercase for correct comparison.
             $requestMethodsByTypeWithLowerCase = array_change_key_case($requestMethodsByType);
@@ -91,13 +90,12 @@ class In
             if( ! empty($requestMethodsByCurrentURI = ($requestMethodsByTypeWithLowerCase[CURRENT_CFURI] ?? NULL)) )
             {
                 # According to the comparison, it is decided whether or not the request flow will continue.
-                if( Request::isMethod(...(array) $requestMethodsByCurrentURI) === $comparisonType )
+                if( Request::isMethod(...array_map('strtolower', array_values((array) $requestMethodsByCurrentURI))) === $comparisonType )
                 {
-                    Singleton::class('ZN\Routing\Route')->redirectInvalidRequest();
+                    Response::redirectInvalidRequest();
                 }
             }
         }
-        // @codeCoverageIgnoreEnd
     }
 
     /**

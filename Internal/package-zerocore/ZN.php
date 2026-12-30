@@ -522,7 +522,7 @@ class ZN
             # 5.3.8[added]
             # If there is a restore operation related to the desired project, 
             # the project request is reshaped according to the restore directory.
-            if( $isRestorePrefix && is_dir(PROJECTS_DIR . ($restoreDirectory = ltrim(REQUESTED_CURRENT_PROJECT, $restoreFix))) )
+            if( $isRestorePrefix && is_dir(PROJECTS_DIR . ($restoreDirectory = substr(REQUESTED_CURRENT_PROJECT, strlen($restoreFix)))) )
             {
                 # If the project being repaired is within the scope of another upstream project, 
                 # then the project directory is enabled.

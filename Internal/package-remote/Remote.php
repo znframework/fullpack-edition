@@ -20,7 +20,7 @@ class Remote
      * 
      * @param RemoteInterface $remote
      */
-    public function __construct(RemoteInterface $remote = NULL)
+    public function __construct(?RemoteInterface $remote = NULL)
     {
         self::$container = $remote;
     }

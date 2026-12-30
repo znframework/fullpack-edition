@@ -54,7 +54,7 @@ class Exceptions extends \Exception implements ExceptionsInterface
      */
     public function __toString()
     {
-        return $this->importExceptionTemplate($this->getMessage(), $this->getFile(), $this->getLine(), $this->getTrace());
+        return (string) self::importExceptionTemplate($this->getMessage(), $this->getFile(), $this->getLine(), $this->getCode(), $this->getTrace());
     }
 
     /**
@@ -89,7 +89,7 @@ class Exceptions extends \Exception implements ExceptionsInterface
      * 
      * @return void
      */
-    public static function table($no = NULL, ?string $msg = NULL, ?string $file = NULL, ?string $line = NULL, array $trace = NULL)
+    public static function table($no = NULL, ?string $msg = NULL, ?string $file = NULL, ?string $line = NULL, ?array $trace = NULL)
     {
         if( is_object($no) )
         {
@@ -602,7 +602,7 @@ class Exceptions extends \Exception implements ExceptionsInterface
             if( $ref->hasProperty('config') )
             {
                 $configProperty = $ref->getProperty('config');
-                $configProperty->setAccessible(true);
+                PHP_VERSION_ID < 80100 && $configProperty->setAccessible(true);
 
                 if( $configProperty->getValue() === NULL && class_exists('\ZN\Config') )
                 {
@@ -611,7 +611,7 @@ class Exceptions extends \Exception implements ExceptionsInterface
             }
 
             $compileMethod = $ref->getMethod('convertWizardContent');
-            $compileMethod->setAccessible(true);
+            PHP_VERSION_ID < 80100 && $compileMethod->setAccessible(true);
 
             $compiled = $compileMethod->invoke(NULL, implode('', $sourceLines));
 

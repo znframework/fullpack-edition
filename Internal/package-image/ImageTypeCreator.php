@@ -31,7 +31,8 @@ class ImageTypeCreator
                 {
                     $quality = (int) ($quality / 10);
                 }
-                return imagepng($files, $path, $quality ?: 8 );
+                # The highest compression level of PNG is 9.
+                return imagepng($files, $path, min($quality ?: 8, 9));
             case 'gif' : return imagegif($files, $path);
             case 'webp': return imagewebp($files, $path, $quality ?: 80);
             case 'jpg' :

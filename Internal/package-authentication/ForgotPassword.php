@@ -11,6 +11,7 @@
 
 use ZN\IS;
 use ZN\Base;
+use ZN\Config;
 use ZN\Singleton;
 use ZN\Request\URL;
 use ZN\Request\URI;
@@ -86,11 +87,14 @@ class ForgotPassword extends UserExtends
             $newPassword    = $this->createRandomNewPassword();
             $encodePassword = $this->getEncryptionPassword($newPassword);
 
+            # If the password is changed before the link is opened, the new password will be the current one.
+            $currentPassword = $changePassword === 'before' ? $encodePassword : $row->{$this->passwordColumn};
+
             $message = $this->getEmailTemplate
             ([
                 'user' => $username = $row->{$this->usernameColumn},
                 'pass' => $newPassword,
-                'url'  => $this->encryptionReturnLink($returnLinkPath, $username, $encodePassword)
+                'url'  => $this->encryptionReturnLink($returnLinkPath, $username, $encodePassword, $currentPassword)
             ], 'ForgotPassword');
 
             if( $this->sendForgotPasswordEmail($email, $message) )
@@ -123,9 +127,7 @@ class ForgotPassword extends UserExtends
      */
     public function passwordChangeComplete(?string $redirect = NULL)
     {
-        $this->decryptionReturnLink($username, $password);
-
-        if( $this->updateUserPasswordByUsernameAndPassword($username, $password) )
+        if( $this->decryptionReturnLink($username, $password) && $this->updateUserPasswordByUsernameAndPassword($username, $password) )
         {
             // @codeCoverageIgnoreStart
             if( $redirect !== NULL )
@@ -142,19 +144,67 @@ class ForgotPassword extends UserExtends
 
     /**
      * Protected encryption return link
+     * 
+     * The last segment starts with the signature of the link.
      */
-    protected function encryptionReturnLink($returnLinkPath, $username, $newEncodePassword)
+    protected function encryptionReturnLink($returnLinkPath, $username, $newEncodePassword, $currentPassword)
     {
-        return Base::suffix($returnLinkPath) . base64_encode($username) . '/' . base64_encode($newEncodePassword);
+        return Base::suffix($returnLinkPath) . 
+               $this->encodeSegment($username) . '/' . 
+               $this->createLinkSignature($username, $newEncodePassword, $currentPassword) . $this->encodeSegment($newEncodePassword);
     }
 
     /**
      * Protected decryption return link
+     * 
+     * @return bool - It returns false if the link was not created by the system or has already been used.
      */
-    protected function decryptionReturnLink(&$username, &$password)
+    protected function decryptionReturnLink(&$username, &$password) : bool
     {
-        $username = base64_decode(URI::segment(-2));
-        $password = base64_decode(URI::segment(-1));
+        $segment   = (string) URI::segment(-1);
+        $signature = substr($segment, 0, 64);
+        $username  = $this->decodeSegment((string) URI::segment(-2));
+        $password  = $this->decodeSegment((string) substr($segment, 64));
+
+        if( $username === '' || $password === '' )
+        {
+            return false;
+        }
+
+        $row = $this->dbClass->where($this->usernameColumn, $username)->get($this->tableName)->row();
+
+        if( ! isset($row->{$this->usernameColumn}) )
+        {
+            return false;
+        }
+
+        return hash_equals($this->createLinkSignature($username, $password, $row->{$this->passwordColumn}), $signature);
+    }
+
+    /**
+     * Protected create link signature
+     * 
+     * The signature depends on the current password. Therefore, the link becomes invalid after the password is changed.
+     */
+    protected function createLinkSignature($username, $newEncodePassword, $currentPassword) : string
+    {
+        return hash_hmac('sha256', json_encode(array_map('base64_encode', [(string) $username, (string) $newEncodePassword, (string) $currentPassword])), (string) Config::get('Project', 'key'));
+    }
+
+    /**
+     * Protected encode segment
+     */
+    protected function encodeSegment($data) : string
+    {
+        return rtrim(strtr(base64_encode($data), '+/', '-_'), '=');
+    }
+
+    /**
+     * Protected decode segment
+     */
+    protected function decodeSegment(string $data) : string
+    {
+        return (string) base64_decode(strtr($data, '-_', '+/'));
     }
 
     /**

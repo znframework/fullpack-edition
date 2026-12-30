@@ -251,17 +251,20 @@ class Migration implements MigrationInterface
      * Delete migration
      * 
      * @param string $name
-     * @param int    $version = 0
+     * @param mixed  $version = 0 - version number or 'all' for all versions
      * 
      * @return bool
      */
-    public function delete(string $name, int $ver = 0) : bool
+    public function delete(string $name, $ver = 0) : bool
     {
-        if( $version = $this->getValidVersionNumber($ver) )
+        if( $ver === 'all' )
+        {
+            return $this->deleteAllVersionDirectoryIfExists($name);
+        }
+
+        if( $version = $this->getValidVersionNumber((int) $ver) )
         {
             $file = $this->getVersionFile($name, $version);
-
-            $this->deleteAllVersionDirectoryIfExists($name, $ver);
         }
         else
         {
@@ -347,14 +350,14 @@ class Migration implements MigrationInterface
     /**
      * Protected delete all version directory if exists
      */
-    protected function deleteAllVersionDirectoryIfExists($name, $version)
+    protected function deleteAllVersionDirectoryIfExists($name) : bool
     {
-        $getVersionDirectory = $this->getVersionDirectory($name);
-
-        if( $version === 'all' && is_dir($getVersionDirectory) )
+        if( is_dir($getVersionDirectory = $this->getVersionDirectory($name)) )
         {
-            Filesystem::deleteFolder($getVersionDirectory); // @codeCoverageIgnore
+            return Filesystem::deleteFolder($getVersionDirectory);
         }
+
+        return false;
     }
 
     /**

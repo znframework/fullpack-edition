@@ -124,11 +124,11 @@ interface MigrationInterface
      * Delete migration
      * 
      * @param string $name
-     * @param int    $version = 0
+     * @param mixed  $version = 0 - version number or 'all' for all versions
      * 
      * @return bool
      */
-    public function delete(string $name, int $ver = 0) : bool;
+    public function delete(string $name, $ver = 0) : bool;
 
     /**
      * Delete all migrations
