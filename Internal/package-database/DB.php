@@ -2441,7 +2441,7 @@ class DB extends Connection
                 $duplicateCheckWhere[] = [$key . ' = ', $value, 'and'];
             }
 
-            $value = $this->nailEncode($value);
+            $value = isset($isExp) ? $this->nailEncodeExpression($value) : $this->nailEncode($value);
 
             if( isset($isExp) )
             {
@@ -2489,15 +2489,14 @@ class DB extends Connection
         {
             $this->isNonscalarValueEncodeJson($value);
 
-            $value = $this->nailEncode($value);
-
             if( $this->isExpressionExists($key) )
             {
-                $key = $this->clearExpression($key); // @codeCoverageIgnore
+                $key   = $this->clearExpression($key); // @codeCoverageIgnore
+                $value = $this->nailEncodeExpression($value); // @codeCoverageIgnore
             }
             else
             {
-                $value = Base::presuffix($value, "'");
+                $value = Base::presuffix($this->nailEncode($value), "'");
             }
 
             $data .= $key . '=' . Base::suffix($value, ',');

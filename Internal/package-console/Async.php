@@ -1062,23 +1062,11 @@ class Async
     }
 
     /**
-     * Encodes $data for the 'db' driver's raw-SQL insert/update path.
+     * Encodes $data for the 'db' driver's insert/update path.
      *
-     * ZN's query builder (Connection::nailEncode()) only neutralizes
-     * single quotes (it rewrites ' to &#39;) before splicing a value into
-     * the SQL text it sends to the driver; it never escapes backslashes.
-     * MySQL's own string-literal parser *does* treat backslash as an
-     * escape character though: '\\' collapses to a single '\', and '\X'
-     * for any other X silently drops the backslash and keeps just X.
-     * json_encode() (via Json::encode()) emits exactly these sequences —
-     * every '/' becomes '\/', and so on — so without this step MySQL
-     * silently eats a backslash out of the stored text for each one,
-     * corrupting the JSON (decodeArray() then gets a NULL back from
-     * json_decode() and casts it to an empty array, i.e. a job's own
-     * callable receives $data = [] with no error of any kind).
-     * Doubling every backslash here cancels that collapse out exactly,
-     * so what MySQL ends up storing is byte-for-byte Json::encode()'s
-     * original output.
+     * The query builder (Connection::nailEncode()) escapes backslashes itself
+     * where the driver needs it, so the JSON must be passed as it is. Doubling
+     * them here as well would corrupt the stored JSON.
      *
      * @param array $data
      *
@@ -1086,7 +1074,7 @@ class Async
      */
     protected static function jsonForSqlStorage(array $data) : string
     {
-        return str_replace('\\', '\\\\', Json::encode($data));
+        return Json::encode($data);
     }
 
     /**
