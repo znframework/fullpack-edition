@@ -1200,6 +1200,28 @@ class Exceptions extends \Exception implements ExceptionsInterface
     }
 
     /**
+     * Whether a trace argument is the NAME/PATH of a wizard view
+     * (e.g. 'Consignments/formManual.wizard' or '.../add.wizard.php').
+     *
+     * The previous check was an unanchored regex that matched any string
+     * merely CONTAINING ".wizard" anywhere. The first frame of a Wizard eval()
+     * error carries the whole compiled view code as its first argument, so a
+     * single comment such as `(add.wizard.php)` inside a view made that code
+     * string be taken for the file name; resolution then fell back to the
+     * current controller/function view and the error was reported against the
+     * wrong file. A view reference is a short, single-line string that ENDS
+     * with ".wizard" or ".wizard.php".
+     *
+     * @param mixed $value
+     *
+     * @return bool
+     */
+    protected static function isWizardPathArgument($value) : bool
+    {
+        return is_string($value) && strlen($value) < 1024 && ! preg_match('/[\r\n]/', $value) && preg_match('/\.wizard(\.php)?$/', $value);
+    }
+
+    /**
      * Protected search error wizard file
      * 
      * @codeCoverageIgnore
@@ -1217,7 +1239,7 @@ class Exceptions extends \Exception implements ExceptionsInterface
 
                 $find = $value['args'][0] ?? NULL;
 
-                if( is_string($find) && preg_match('/(Views\/)*.*?\.\wizard(\.php)*/', $find) )
+                if( self::isWizardPathArgument($find) )
                 {
                     $file = $find;
 

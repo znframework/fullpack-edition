@@ -1485,6 +1485,20 @@ class DB extends Connection
     }
 
     /**
+     * Returns the active driver's native table list when it exposes one
+     * through its own connection object rather than SQL -- currently only
+     * ODBC (MS Access has no SQL-queryable system catalog; see
+     * ODBC\DB::tableNames()) -- or NULL for every other driver, which
+     * list tables with an ordinary SELECT instead (see DBTool::listTables()).
+     *
+     * @return array|null
+     */
+    public function nativeTableNames() : ?array
+    {
+        return method_exists($this->db, 'tableNames') ? $this->db->tableNames() : NULL;
+    }
+
+    /**
      * Set postgres driver returning id
      * 
      * @param string $returningId
@@ -2441,7 +2455,7 @@ class DB extends Connection
                 $duplicateCheckWhere[] = [$key . ' = ', $value, 'and'];
             }
 
-            $value = $this->nailEncode($value);
+            $value = isset($isExp) ? $this->nailEncodeExpression($value) : $this->nailEncode($value);
 
             if( isset($isExp) )
             {
@@ -2489,15 +2503,14 @@ class DB extends Connection
         {
             $this->isNonscalarValueEncodeJson($value);
 
-            $value = $this->nailEncode($value);
-
             if( $this->isExpressionExists($key) )
             {
-                $key = $this->clearExpression($key); // @codeCoverageIgnore
+                $key   = $this->clearExpression($key); // @codeCoverageIgnore
+                $value = $this->nailEncodeExpression($value); // @codeCoverageIgnore
             }
             else
             {
-                $value = Base::presuffix($value, "'");
+                $value = Base::presuffix($this->nailEncode($value), "'");
             }
 
             $data .= $key . '=' . Base::suffix($value, ',');

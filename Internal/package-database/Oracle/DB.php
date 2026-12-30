@@ -38,7 +38,13 @@ class DB extends DriverMappingAbstract
      */
     protected $statements =
     [
-        'autoincrement' => 'CREATE SEQUENCE % MINVALUE 1 STARVALUE WITH 1 INCREMENT BY 1;',
+        // Oracle has no column-type keyword for auto-increment (unlike
+        // MySQL's AUTO_INCREMENT) -- it is done externally via a sequence
+        // + trigger (see Oracle\DBForge::addAutoIncrementExtras()), so
+        // there is nothing meaningful to plug in here; left empty (falsy)
+        // rather than a column-type fragment, so a stray direct call to
+        // autoIncrement() resolves to false instead of broken SQL.
+        'autoincrement' => '',
         'primarykey'    => 'PRIMARY KEY',
         'foreignkey'    => 'FOREIGN KEY',
         'unique'        => 'UNIQUE',

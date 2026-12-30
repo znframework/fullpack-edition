@@ -680,11 +680,38 @@ class Connection
     /**
      * protected encode nail
      * 
+     * MySQL treats the backslash as an escape character inside string literals,
+     * so it is doubled for that driver. Other drivers store it as it is.
+     * 
      * @param string $data
      * 
      * @return string
      */
     protected function nailEncode($data)
+    {
+        if( $data === NULL )
+        {
+            return 'NULL';
+        }
+
+        if( $this->driver === 'mysqli' )
+        {
+            return str_replace(['\\', "'"], ['\\\\', "&#39;"], $data);
+        }
+
+        return $this->nailEncodeExpression($data);
+    }
+
+    /**
+     * protected encode nail expression
+     * 
+     * Used for exp: values. These are raw SQL, so backslashes are left untouched.
+     * 
+     * @param string $data
+     * 
+     * @return string
+     */
+    protected function nailEncodeExpression($data)
     {
         if( $data === NULL )
         {

@@ -226,27 +226,44 @@ class DBForge extends Connection
      *
      * 5.7.4[added]
      * 
-     * @param string $table
-     * @param int    $start = 0
+     * Reseeds the starting value of a column that is already
+     * auto-incrementing. $column is only needed by drivers whose reseed
+     * statement is keyed by sequence name rather than by table alone (see
+     * each driver's own override); drivers that ignore it default it to
+     * 'id'.
+     *
+     * @param string      $table
+     * @param int         $start  = 0
+     * @param string|null $column = NULL
      * 
      * @return bool
      * 
      * @codeCoverageIgnore
      */
-    public function startAutoIncrement(string $table, int $start = 0)
+    public function startAutoIncrement(string $table, int $start = 0, ?string $column = NULL)
     {
-        $query = $this->forge->startAutoIncrement($this->addPrefixForTableAndColumn($table), $start);
+        $query = $this->forge->startAutoIncrement($this->addPrefixForTableAndColumn($table), $start, $column);
 
         return $this->runExecQuery($query);
     }
 
     /**
-     * Start Auto Increment
+     * Add Auto Increment
      *
      * 5.7.4[added]
      * 
+     * Turns an existing plain column into an auto-incrementing one. On
+     * drivers where that cannot be expressed as a MySQL-style column-type
+     * change (Oracle, Postgres, Access), the driver's own
+     * addAutoIncrementExtras() fully replaces this generic flow (building
+     * whatever sequence/trigger/column-definition it actually needs); on
+     * drivers where it cannot be done at all without recreating the column
+     * (SQL Server, SQLite), addAutoIncrementExtras() returns false instead
+     * of sending invalid SQL.
+     *
      * @param string $table
-     * @param int    $start = 0
+     * @param string $column = 'id'
+     * @param int    $start  = NULL
      * 
      * @return bool
      * 
@@ -254,12 +271,21 @@ class DBForge extends Connection
      */
     public function addAutoIncrement(string $table, string $column = 'id', ?int $start = NULL)
     {
-        if( $start !== NULL )
+        $prefixedTable = $this->addPrefixForTableAndColumn($table);
+
+        $custom = $this->forge->addAutoIncrementExtras($prefixedTable, $column, $start);
+
+        if( $custom !== NULL )
         {
-            $this->startAutoIncrement($table, $start);
+            return $custom === false ? false : $this->runExecQuery($custom);
         }
 
-        return $this->modifyColumn($table, [$column  => [($db = Singleton::class('ZN\Database\DB'))->int(), $db->autoIncrement()]]);
+        if( $start !== NULL )
+        {
+            $this->runExecQuery($this->forge->startAutoIncrement($prefixedTable, $start, $column));
+        }
+
+        return $this->runExecQuery($this->forge->modifyColumn($prefixedTable, [$column => [($db = Singleton::class('ZN\Database\DB'))->int(), $db->autoIncrement()]]));
     }
 
     /**

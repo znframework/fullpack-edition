@@ -186,16 +186,44 @@ class DriverForge
      *
      * 5.7.4[added]
      * 
-     * @param string $table
-     * @param int    $start = 0
+     * MySQL-only form (ALTER TABLE t AUTO_INCREMENT=n); $column is unused
+     * here since MySQL reseeds by table alone. Every non-MySQL driver that
+     * needs a column to resolve a sequence/identity name overrides this.
+     *
+     * @param string      $table
+     * @param int         $start  = 0
+     * @param string|null $column = NULL
      * 
      * @return string
      * 
      * @codeCoverageIgnore
      */
-    public function startAutoIncrement($table, $start = 0)
+    public function startAutoIncrement($table, $start = 0, $column = NULL)
     {
         return 'ALTER TABLE ' . $table . ' ' . $this->db()->autoIncrement() . '=' . $start . ';';
+    }
+
+    /**
+     * Add Auto Increment -- driver-specific override hook
+     *
+     * Returning NULL (the default) tells addAutoIncrement() to use its
+     * generic MySQL-style flow (modifyColumn() with an AUTO_INCREMENT-style
+     * type tag, plus a separate startAutoIncrement() call). A driver
+     * overrides this when that flow does not fit how it actually makes a
+     * column auto-increment (Oracle's sequence+trigger, Postgres' sequence+
+     * DEFAULT, Access' COUNTER(seed, increment)) -- returning the complete
+     * SQL for the real mechanism instead -- or returns false when the
+     * driver cannot retrofit an existing column at all (SQL Server, SQLite).
+     *
+     * @param string $table
+     * @param string $column
+     * @param int    $start
+     *
+     * @return string|bool|null
+     */
+    public function addAutoIncrementExtras($table, $column, $start)
+    {
+        return NULL;
     }
 
     /**

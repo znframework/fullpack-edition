@@ -97,16 +97,19 @@ class Converter
 
         if( ( $resource = fopen($file, "r") ) !== false )
         {
-            while( ($data = fgetcsv($resource, 1000, ",")) !== false )
+            while( ($data = fgetcsv($resource, 0, self::$delimiter, '"', '\\')) !== false )
             {
-                $num = count($data);
+                $num   = count($data);
+                $satir = [];
 
                 $row++;
-                
+
                 for( $c = 0; $c < $num; $c++ )
                 {
-                    $rows[] = explode(self::$delimiter, $data[$c]);
+                    $satir[] = $data[$c];
                 }
+
+                $rows[] = $satir;
             }
 
             fclose($resource);
